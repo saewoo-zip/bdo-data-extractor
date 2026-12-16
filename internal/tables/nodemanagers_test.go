@@ -7,7 +7,7 @@ import (
 )
 
 func TestDecodeNodeManagerOwners(t *testing.T) {
-	records := map[uint16][]byte{
+	records := map[uint32][]byte{
 		100: managerRecord([]uint32{20, 10, 30}),
 		200: managerRecord([]uint32{40}),
 	}
@@ -28,7 +28,7 @@ func TestDecodeNodeManagerOwners(t *testing.T) {
 
 func TestDecodeNodeManagerOwnersRejectsAmbiguousFamily(t *testing.T) {
 	record := append(managerRecord([]uint32{10, 20}), managerRecord([]uint32{20, 10})...)
-	index, data := managerFixture(map[uint16][]byte{100: record})
+	index, data := managerFixture(map[uint32][]byte{100: record})
 
 	_, err := DecodeNodeManagerOwners(index, data, map[uint32][]uint32{100: {10, 20}})
 	if err == nil {
@@ -45,16 +45,18 @@ func managerRecord(nodes []uint32) []byte {
 	return append(record, 0xDD, 0xEE)
 }
 
-func managerFixture(records map[uint16][]byte) ([]byte, []byte) {
+// managerFixture builds characterfunction: a PABR index of u32 character keys
+// (u16 before client 5312) with its 12-byte footer, and the records.
+func managerFixture(records map[uint32][]byte) ([]byte, []byte) {
 	index := append([]byte("PABR"), make([]byte, 4)...)
 	binary.LittleEndian.PutUint32(index[4:], uint32(len(records)))
 	data := []byte{0, 0, 0, 0}
 	for key, record := range records {
 		offset := len(data)
 		data = append(data, record...)
-		index = binary.LittleEndian.AppendUint16(index, key)
+		index = binary.LittleEndian.AppendUint32(index, key)
 		index = binary.LittleEndian.AppendUint32(index, uint32(offset))
 		index = binary.LittleEndian.AppendUint32(index, uint32(len(record)))
 	}
-	return index, data
+	return append(index, make([]byte, 12)...), data
 }

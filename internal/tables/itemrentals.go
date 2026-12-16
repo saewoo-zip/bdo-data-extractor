@@ -12,6 +12,50 @@ import (
 
 const buyItemByPointAction = "buyItemByPoint"
 
+// dialogIndexRow is one row of detail_dialogoffset.dbss.
+type dialogIndexRow struct {
+	bss.IndexEntry
+	character uint32
+	dialog    uint16
+}
+
+// dialogIndexRows reads detail_dialogoffset.dbss. Since client 5312 it is
+// PABR, u32 count, count x [u32 character key, u32 dialog index, u32 offset,
+// u32 size] and the 12-byte footer; before it the rows were a standard 12-byte
+// offset index whose u32 key packs the character key in its low word and the
+// dialog index in its high word. The 5312 layout is the one whose rows fill the
+// index exactly.
+func dialogIndexRows(b []byte, dataLen int) ([]dialogIndexRow, error) {
+	if len(b) >= 8 && string(b[:4]) == "PABR" {
+		count := int(bss.U32(b, 4))
+		if count > 0 && 8+count*16+12 == len(b) {
+			out := make([]dialogIndexRow, count)
+			for i := range out {
+				o := 8 + i*16
+				dialog := bss.U32(b, o+4)
+				if dialog > 0xFFFF {
+					return nil, fmt.Errorf("row %d: dialog index %d is wider than u16", i, dialog)
+				}
+				out[i] = dialogIndexRow{
+					IndexEntry: bss.IndexEntry{Key: bss.U32(b, o), Offset: bss.U32(b, o+8), Size: bss.U32(b, o+12)},
+					character:  bss.U32(b, o),
+					dialog:     uint16(dialog),
+				}
+			}
+			return out, nil
+		}
+	}
+	entries, err := bss.ParseOffsetIndex(b, dataLen)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]dialogIndexRow, len(entries))
+	for i, entry := range entries {
+		out[i] = dialogIndexRow{IndexEntry: entry, character: uint32(uint16(entry.Key)), dialog: uint16(entry.Key >> 16)}
+	}
+	return out, nil
+}
+
 var buyItemByPointUTF16 = bss.EncodeUTF16(buyItemByPointAction)
 
 // ItemRentalRow is one contribution-point rental action from an NPC dialogue.
@@ -29,23 +73,27 @@ type ItemRentalRow struct {
 	Unknown0          uint16
 }
 
-// DecodeItemRentals reads buyItemByPoint actions from detail_dialog.dbss. The
-// paired index key packs the character key in its low word and dialog variant
-// in its high word.
+// DecodeItemRentals reads buyItemByPoint actions from detail_dialog.dbss
+// through its index (dialogIndexRows).
 func DecodeItemRentals(offsetData, data []byte) ([]ItemRentalRow, error) {
 	rows := make([]ItemRentalRow, 0)
 	seen := make(map[ItemRentalRow]bool)
-	for rec, err := range bss.IndexedRecords(offsetData, data) {
-		if err != nil {
-			return nil, fmt.Errorf("detail dialog index: %w", err)
+	index, err := dialogIndexRows(offsetData, len(data))
+	if err != nil {
+		return nil, fmt.Errorf("detail dialog index: %w", err)
+	}
+	for _, entry := range index {
+		record, ok := entry.Slice(data)
+		if !ok {
+			return nil, fmt.Errorf("detail dialog %d/%d: invalid indexed slice", entry.character, entry.dialog)
 		}
-		decoded, err := decodeItemRentalRecord(rec.Data)
+		decoded, err := decodeItemRentalRecord(record)
 		if err != nil {
-			return nil, fmt.Errorf("detail dialog %08x: %w", rec.Entry.Key, err)
+			return nil, fmt.Errorf("detail dialog %d/%d: %w", entry.character, entry.dialog, err)
 		}
 		for _, row := range decoded {
-			row.CharacterKey = uint32(uint16(rec.Entry.Key))
-			row.DialogIndex = uint16(rec.Entry.Key >> 16)
+			row.CharacterKey = entry.character
+			row.DialogIndex = entry.dialog
 			if seen[row] {
 				continue
 			}

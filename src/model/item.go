@@ -224,7 +224,10 @@ func (i *Item) GetDurability(enchant *EnchantLevel) int {
 // field's meaning is confirmed, rename it here and every consumer's key updates
 // with it. It is embedded in Item so each field promotes to a TOP-LEVEL JSON key
 // (unknown144, unknownIcon19, …). Naming: unknown<off> = the absolute header
-// byte offset; unknownIcon<off> = offset from the end of the icon string (a
+// byte offset before client 5312 (which shifted every header byte from @62
+// by +1 and from @172 by +3; the names keep the old offsets so consumer keys
+// stay stable — see decodeItemRow for the current offsets);
+// unknownIcon<off> = offset from the end of the icon string (a
 // different region, so the two number spaces overlap and must be distinguished).
 // Scalar fields are deviation-only (a *int, omitempty): nil means the field
 // holds its dominant default. The variable post-icon strings and tail remain
@@ -277,7 +280,8 @@ type ItemUnknowns struct {
 	Unknown166 *int `json:"unknown166,omitempty"`
 	Unknown167 *int `json:"unknown167,omitempty"`
 	Unknown169 *int `json:"unknown169,omitempty"`
-	// Header @170-171 is an unidentified u16 value.
+	// Header @171-174 (u32; @170-171 u16 before client 5312) is the character
+	// key of the object the item installs (e.g. 58012 -> 2065).
 	Unknown170 *int `json:"unknown170,omitempty"`
 	// Header @173-181 and @188-190. unknown180 + unknown188 are a PAIRED field
 	// — they fire on the exact same 16,655 items (8 bytes apart, ~20 values each),
@@ -334,8 +338,10 @@ type ItemUnknowns struct {
 	// UnknownPostIconStrings are three inline UTF-16 client messages.
 	UnknownPostIconStrings [3]string `json:"-"`
 	// UnknownAfterMarketLimitProperties is a front-packed property array; unused
-	// entries are 0x77.
-	UnknownAfterMarketLimitProperties [70]uint8 `json:"-"`
+	// entries are 0x78. Client 5312 grew it from 70 to 71 entries and the filler
+	// from 0x77, so every later post-limit field sits one byte further and the
+	// unknownAfterMarketLimit79.. names keep their pre-5312 offsets.
+	UnknownAfterMarketLimitProperties [71]uint8 `json:"-"`
 	// UnknownPostIconTail preserves the type-dependent bytes before the footer.
 	UnknownPostIconTail []byte `json:"-"`
 }

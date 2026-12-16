@@ -16,7 +16,7 @@ func TestDecodeCharacterItemServices(t *testing.T) {
 	writeTestUTF16(&record, "!checktime(2,22);")
 	_ = binary.Write(&record, binary.LittleEndian, uint16(51101))
 
-	rows, err := DecodeCharacterItemServices(testU16OffsetIndex(40068, uint32(record.Len())), record.Bytes())
+	rows, err := DecodeCharacterItemServices(testCharacterOffsetIndex(40068, uint32(record.Len())), record.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func TestDecodeCharacterItemServicesRejectsUnexpectedTag(t *testing.T) {
 
 	record := make([]byte, 4)
 	binary.LittleEndian.PutUint16(record[2:], 0x0601)
-	_, err := DecodeCharacterItemServices(testU16OffsetIndex(123, uint32(len(record))), record)
+	_, err := DecodeCharacterItemServices(testCharacterOffsetIndex(123, uint32(len(record))), record)
 	if err == nil {
 		t.Fatal("expected layout error")
 	}
@@ -50,7 +50,7 @@ func TestDecodeCharacterItemServicesOmitsEmptyModule(t *testing.T) {
 	writeTestUTF16(&record, "")
 	_ = binary.Write(&record, binary.LittleEndian, uint16(0))
 
-	rows, err := DecodeCharacterItemServices(testU16OffsetIndex(123, uint32(record.Len())), record.Bytes())
+	rows, err := DecodeCharacterItemServices(testCharacterOffsetIndex(123, uint32(record.Len())), record.Bytes())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,12 +59,14 @@ func TestDecodeCharacterItemServicesOmitsEmptyModule(t *testing.T) {
 	}
 }
 
-func testU16OffsetIndex(key uint16, size uint32) []byte {
-	index := append([]byte("PABR"), make([]byte, 14)...)
+// testCharacterOffsetIndex is a one-row characterfunction index of client 5312:
+// [u32 character key, u32 offset, u32 size] and the 12-byte PABR footer.
+func testCharacterOffsetIndex(key uint32, size uint32) []byte {
+	index := append([]byte("PABR"), make([]byte, 4+12+12)...)
 	binary.LittleEndian.PutUint32(index[4:], 1)
-	binary.LittleEndian.PutUint16(index[8:], key)
-	binary.LittleEndian.PutUint32(index[10:], 0)
-	binary.LittleEndian.PutUint32(index[14:], size)
+	binary.LittleEndian.PutUint32(index[8:], key)
+	binary.LittleEndian.PutUint32(index[12:], 0)
+	binary.LittleEndian.PutUint32(index[16:], size)
 
 	return index
 }

@@ -40,7 +40,12 @@ type CharacterStatic struct {
 // Record layout: see FORMATS.md, "characterstatic.dbss".
 func DecodeCharacterStatic(offsetRaw, dataRaw []byte) map[uint32]CharacterStatic {
 	out := make(map[uint32]CharacterStatic)
-	for entry, err := range bss.IndexedRecordsU16("characterstatic", offsetRaw, dataRaw) {
+	keyWidth, err := bss.CharacterOffsetIndexKeyWidth("characterstatic", offsetRaw)
+	if err != nil {
+		log.Printf("characterstatic: %v — no NPC knowledge links or model paths will be resolved", err)
+		return nil
+	}
+	for entry, err := range bss.IndexedCharacterRecords("characterstatic", offsetRaw, dataRaw) {
 		if err != nil {
 			log.Printf("characterstatic: %v — no NPC knowledge links or model paths will be resolved", err)
 			return nil
@@ -63,7 +68,18 @@ func DecodeCharacterStatic(offsetRaw, dataRaw []byte) map[uint32]CharacterStatic
 			}
 		}
 		c.Skip(1)
-		id := c.U32()
+		// [id][u16 monster group][u32 npcKind]: the id is a u32 since client 5312
+		// and a u16 before it, as in the index. The group is the number quest
+		// conditions call a monster group (killMonsterGroup); before this layout
+		// was known the u16 id and the group were read as one u32, so a template
+		// with a group never landed.
+		var id uint32
+		if keyWidth == 4 {
+			id = c.U32()
+		} else {
+			id = uint32(c.U16())
+		}
+		c.Skip(2) // the monster group
 		npcKind := c.U32()
 		if c.OK() && id == entry.Entry.Key { // scripts parsed → id landed → npcKind is valid
 			cs.NpcKind = npcKind

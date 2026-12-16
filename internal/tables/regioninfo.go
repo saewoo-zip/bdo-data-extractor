@@ -9,13 +9,14 @@ import (
 )
 
 // regioninfo.bss is the geographic region database. It is a variable-record
-// PABR table with a 210-byte head, two counted lists and a 171-byte tail.
+// PABR table with a 222-byte head, two counted lists and a 173-byte tail
+// (210 and 171 before client 5312, which widened character keys to u32).
 // DecodeRegionInfo preserves every non-reserved field and validates every byte
 // classified as reserved. FORMATS.md documents the complete byte layout.
 const (
 	regionWarehouseLimit     = 512
 	regionExtraPositionLimit = 16
-	regionTailSize           = 171
+	regionTailSize           = 173
 )
 
 // DecodeRegionInfo reads regioninfo.bss into the geographic region list, plus
@@ -113,8 +114,9 @@ func DecodeRegionInfo(data []byte) ([]model.WorldRegion, map[int]int, error) {
 		unknowns.Unknown173 = c.U32()
 		unknowns.Unknown177 = c.U32()
 		unknowns.Unknown181 = c.U32()
-		for k := range unknowns.Unknown185 {
+		for k := range unknowns.Unknown185 { // six (u32 key, u16 value) pairs
 			unknowns.Unknown185[k] = c.U32()
+			unknowns.Unknown185Values[k] = uint16(c.U16())
 		}
 		unknowns.Unknown209 = c.Bool()
 
@@ -179,7 +181,7 @@ func DecodeRegionInfo(data []byte) ([]model.WorldRegion, map[int]int, error) {
 		unknowns.UnknownTail158 = c.U32()
 		unknowns.UnknownTail162 = c.U32()
 		reservedOK = c.Zero(3) && reservedOK // tail +166..+168
-		guildWharfManagerKey := c.U16()
+		guildWharfManagerKey := c.U32()      // tail +169..+172
 
 		if !c.OK() {
 			return nil, nil, fmt.Errorf("regioninfo: record %d truncated at %d", i, recordStart)

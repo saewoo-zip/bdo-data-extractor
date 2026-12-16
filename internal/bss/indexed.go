@@ -37,6 +37,20 @@ func IndexedRecordsU16(name string, offsetRaw, data []byte) iter.Seq2[IndexedRec
 	}
 }
 
+// IndexedCharacterRecords yields each record of a table keyed by character key,
+// whose index rows are [u32 key, u32 offset, u32 size] since client 5312 and
+// [u16 key, u32 offset, u32 size] before it (ParseCharacterOffsetIndex).
+func IndexedCharacterRecords(name string, offsetRaw, data []byte) iter.Seq2[IndexedRecord, error] {
+	return func(yield func(IndexedRecord, error) bool) {
+		entries, err := ParseCharacterOffsetIndex(name, offsetRaw, len(data))
+		if err != nil {
+			yield(IndexedRecord{}, err)
+			return
+		}
+		recordsFromEntries(entries, data)(yield)
+	}
+}
+
 // RecordsFromEntries yields sliced records for a pre-parsed index. Prefer
 // IndexedRecords / IndexedRecordsU16 when the index still needs parsing.
 func RecordsFromEntries(entries []IndexEntry, data []byte) iter.Seq2[IndexedRecord, error] {

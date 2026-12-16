@@ -12,7 +12,8 @@ import (
 // DecodeExplorationNodes
 // exploration.bss — the worldmap node list (the node-manager network: towns,
 // gateways, farms, forests, mines, …). PABR with a UTF-16 Korean name string
-// table. Byte-packed records: a fixed 117-byte head followed by SEVEN counted
+// table. Byte-packed records: a fixed 121-byte head (117 before client 5312,
+// which widened the two character ids at +43 to u32) followed by SEVEN counted
 // u32 lists, then a global footer table after the last record:
 //
 //	+0    u16 key           (== loc table 29 id, the localized node name)
@@ -23,7 +24,7 @@ import (
 //	+14   u8  const 1
 //	+16   u8  1 = standard network node, 0 = special location (town/bank/sea/district/battlefield)
 //	+17   u8  unknown flag (tracks main except for Ossuary and Velia Beach)
-//	+18   u8  == main (a copy of +116)
+//	+18   u8  == main (a copy of +120)
 //	+19   u8  special-content index (islands/grind/castle/battlefield; 63 nodes)
 //	+20   u8  special-content category (1 island, 2 coastal, 5 inland/desert grind, 6 battlefield)
 //	+21   u8  grind-zone marker (Marni/Elvia set; unique index; 25 nodes)
@@ -33,19 +34,19 @@ import (
 //	+31   f32 radius
 //	+35   f32 radius²       (cached square of radius)
 //	+39   u32              (small internal value, unidentified)
-//	+43   u16 managerFamilyId (character id repeated on every affiliated node; 0 when absent)
-//	+45   u16 representativeId (town ruler/representative character id; 0 when absent)
-//	+47   u32 0x20000 | id  (bit17 const | per-main-node enumeration id; 0 on subs)
-//	+51   u32 areaId<<16    (worldmap area/sector id; 44 areas; low 16 bits zero)
-//	+55   zero             (+55..+90)
-//	+94   u8  contribution  (contribution-point cost: 0 town, 1-3)
-//	+95   zero             (+95..+103)
-//	+104  f32×3 position    exploration/label anchor (= nodeStaticStatus:getPosition();
+//	+43   u32 managerFamilyId (character id repeated on every affiliated node; 0 when absent)
+//	+47   u32 representativeId (town ruler/representative character id; 0 when absent)
+//	+51   u32 0x20000 | id  (bit17 const | per-main-node enumeration id; 0 on subs)
+//	+55   u32 areaId<<16    (worldmap area/sector id; 44 areas; low 16 bits zero)
+//	+59   zero             (+59..+94)
+//	+98   u8  contribution  (contribution-point cost: 0 town, 1-3)
+//	+99   zero             (+99..+107)
+//	+108  f32×3 position    exploration/label anchor (= nodeStaticStatus:getPosition();
 //	                        NOT a reliable parent relation and NOT the worldmap/minimap
 //	                        pin). Map pins + connection
 //	                        edges live in mapdata_realexplore2.bwp.
-//	+116  u8  main flag     (0 = main node, 1 = sub; == !bdolytics.main, 999/999)
-//	+117  7 × [u32 count][count × u32]
+//	+120  u8  main flag     (0 = main node, 1 = sub; == !bdolytics.main, 999/999)
+//	+121  7 × [u32 count][count × u32]
 //	      list0 = one grouping hash (33 distinct values shared across nodes);
 //	      lists 1-5 = KNOWLEDGE entry keys the game ties to this node (its NPCs,
 //	      creatures and topography — every value is a knowledge.json key);
@@ -101,16 +102,16 @@ func DecodeExplorationNodes(data []byte) ([]model.WorldNode, error) {
 		radius := c.F32()                            // +31
 		c.F32()                                      // +35 (radius², derived)
 		unk39 := int(c.U32())                        // +39
-		managerFamilyID := int(c.U16())              // +43 repeated manager-family character id
-		representativeID := int(c.U16())             // +45 town ruler/representative character id
-		nodeIndex := int(c.U32()) & 0x1FFFF          // +47 enumeration id (drop the const 0x20000 flag)
-		areaID := int(c.U32()) >> 16                 // +51 area/sector id (stored as areaId<<16)
-		reservedOK = c.Zero(36) && reservedOK        // +55..+90 (zero)
-		reservedOK = c.Zero(3) && reservedOK         // +91..+93 (zero)
-		contribution := c.U8()                       // +94 contribution-point cost (0 town, 1-3)
-		reservedOK = c.Zero(9) && reservedOK         // +95..+103 (zero)
-		pos := [3]float64{c.F32(), c.F32(), c.F32()} // +104/+108/+112
-		main := c.U8() == 0                          // +116: 0 = main node, 1 = sub; lists start at +117
+		managerFamilyID := int(c.U32())              // +43 repeated manager-family character id (u16 before client 5312)
+		representativeID := int(c.U32())             // +47 town ruler/representative character id (u16 before client 5312)
+		nodeIndex := int(c.U32()) & 0x1FFFF          // +51 enumeration id (drop the const 0x20000 flag)
+		areaID := int(c.U32()) >> 16                 // +55 area/sector id (stored as areaId<<16)
+		reservedOK = c.Zero(36) && reservedOK        // +59..+94 (zero)
+		reservedOK = c.Zero(3) && reservedOK         // +95..+97 (zero)
+		contribution := c.U8()                       // +98 contribution-point cost (0 town, 1-3)
+		reservedOK = c.Zero(9) && reservedOK         // +99..+107 (zero)
+		pos := [3]float64{c.F32(), c.F32(), c.F32()} // +108/+112/+116
+		main := c.U8() == 0                          // +120: 0 = main node, 1 = sub; lists start at +121
 		if const14 != 1 {
 			return nil, fmt.Errorf("exploration: node %d has +14 constant %d, want 1", key, const14)
 		}

@@ -118,10 +118,13 @@ func contributionCostOf(rec []byte, iconEnd int) int {
 const (
 	itemRowMin = 126 + 4 // smallest row we can fully read
 
-	eItemTypeEquip = 1     // EItemType.Equip — only equipment carries durability
-	slotNone       = 46    // the "no slot" filler value of the slot array
-	noJewelGroup   = 65535 // footer group sentinel: not a socket crystal
-	itemFooterSize = 6     // u32 self-id + u16 crystal group
+	eItemTypeEquip   = 1     // EItemType.Equip — only equipment carries durability
+	slotNone         = 47    // the "no slot" filler value of the slot array (46 before client 5312 added a slot kind)
+	slotFillerSize   = 44    // the slotNone run after the extra slots (43 before client 5312)
+	itemPropertyNone = 0x78  // the unused-entry filler of the post-limit property array (0x77 before client 5312, which also added an entry)
+	itemHeaderSize   = 215   // the fixed header (212 before client 5312: +1 filler byte, Unknown170 u16 -> u32)
+	noJewelGroup     = 65535 // footer group sentinel: not a socket crystal
+	itemFooterSize   = 6     // u32 self-id + u16 crystal group
 )
 
 var iconMarker = []byte("New_Icon")
@@ -241,7 +244,7 @@ func ownItemTails(stats map[uint32]ItemStat) {
 }
 
 // decodeItemRow reads one itemenchant row as a straight sequential field stream.
-// The fixed header (@0-212) is read in order with a bss.Cursor — no
+// The fixed header (@0-215) is read in order with a bss.Cursor — no
 // offset-jumping. The name and the post-icon block are reached via the icon
 // anchor (the icon-string end): the variable enchant block before the name
 // isn't reliably sequential — ship-upgrade gear uses a different layout — so the
@@ -272,82 +275,82 @@ func decodeItemRow(rec []byte, id uint32) (ItemStat, error) {
 	slot := c.Byte()                                           // @14
 	kind := c.Byte()                                           // @15
 	extra := c.U8N(3)                                          // @16-18  additional occupied slots
-	reservedOK = c.Repeated(43, slotNone)                      // @19-61 fixed 0x2e filler
-	st.ItemMaterial = c.U8()                                   // @62
-	st.Weight = float64(c.I32()) / 10000.0                     // @63
-	st.Stackable = c.Bool()                                    // @67
-	st.ApplyDirectly = c.Bool()                                // @68
-	st.Expiration = int(c.U32())                               // @69
-	st.VestedType = c.U8()                                     // @73
-	st.UserVested = c.Bool()                                   // @74
-	st.ForTrade = c.Bool()                                     // @75
-	st.TradeType = c.U8()                                      // @76
-	classMask := c.U64()                                       // @77
-	st.U.Unknown85 = dev(int(c.U32()), 0)                      // @85-88  u32 bitfield (item property flags)
-	reservedOK = c.Zero(4) && reservedOK                       // @89-92 reserved
-	st.U.Unknown93 = dev(c.U8(), 0)                            // @93     (== @98 on all 105 items that set it)
-	reservedOK = c.Zero(3) && reservedOK                       // @94-96 reserved
-	reqLevel := c.U8()                                         // @97
-	st.U.Unknown98 = dev(c.U8(), 0)                            // @98
-	st.U.Unknown99 = dev(c.U8(), 0)                            // @99
-	st.U.Unknown100 = dev(c.U8(), 0)                           // @100
-	maxStack := c.U32()                                        // @101
-	st.LifeExpType = c.U8()                                    // @105
-	st.U.Unknown106 = dev(c.U8(), 0)                           // @106
-	st.U.Unknown107 = dev(c.U8(), 0)                           // @107
-	st.U.Unknown108 = dev(c.U8(), 0)                           // @108
-	reservedOK = c.Zero(1) && reservedOK                       // @109 reserved
-	st.Buy = c.I64()                                           // @110
-	st.Sell = c.I64()                                          // @118
-	st.Repair = int64(c.I32())                                 // @126
-	reservedOK = c.Zero(4) && reservedOK                       // @130-133 reserved
-	eventType := c.U8()                                        // @134
-	st.U.Unknown135 = dev(c.U8(), 0)                           // @135
-	eventP1, eventP2 := c.U32(), c.U32()                       // @136, @140
-	st.U.Unknown144 = dev(int(c.U16()), 0)                     // @144-145 (u16)
-	st.U.Unknown146 = dev(int(c.U32()), 0)                     // @146-149 u32
-	st.U.Unknown150 = dev(int(c.U16()), 0)                     // @150-151 u16
-	st.U.Unknown152 = dev(int(c.U16()), 0)                     // @152-153 u16
-	st.U.Unknown154 = dev(int(c.U32()), 0)                     // @154-157 u32
-	st.U.Unknown158 = dev(c.U8(), 0)                           // @158
-	st.U.Unknown159 = dev(c.U8(), 0)                           // @159, 255 sentinel on some rows
-	st.U.Unknown160 = dev(c.U8(), 0)                           // @160
-	st.U.Unknown161 = dev(c.U8(), 255)                         // @161 default 255
-	st.U.Unknown162 = dev(c.U8(), 255)                         // @162 default 255
-	hideFromNote := c.U8()                                     // @163
-	st.Cash = c.Bool()                                         // @164
-	st.CronEnchant = c.U8()                                    // @165
-	st.U.Unknown166 = dev(c.U8(), 0)                           // @166
-	st.U.Unknown167 = dev(c.U8(), 0)                           // @167
-	st.Dyeable = c.Bool()                                      // @168
-	st.U.Unknown169 = dev(c.U8(), 1)                           // @169 default 1
-	st.U.Unknown170 = dev(int(c.U16()), 0)                     // @170-171 u16
-	dyeParts := c.U8()                                         // @172
-	st.U.Unknown173 = dev(c.U8(), 0)                           // @173
-	st.U.Unknown174 = dev(int(c.U16()), 0)                     // @174-175 u16
-	st.U.Unknown176 = dev(int(c.U16()), 0)                     // @176-177 u16
-	st.U.Unknown178 = dev(int(c.U16()), 0)                     // @178-179 u16
-	st.U.Unknown180 = dev(c.U8(), 0)                           // @180 paired with @188
-	st.U.Unknown181 = dev(c.U8(), 0)                           // @181
-	st.U.Unknown182 = dev(int(c.U32()), 0)                     // @182-185 u32
-	reservedOK = c.Zero(2) && reservedOK                       // @186-187 reserved
-	st.U.Unknown188 = dev(c.U8(), 0)                           // @188 paired with @180
-	st.U.Unknown189 = dev(c.U8(), 0)                           // @189
-	st.U.Unknown190 = dev(c.U8(), 0)                           // @190
-	reservedOK = c.Zero(1) && reservedOK                       // @191 reserved
-	st.U.Unknown192 = dev(int(c.U16()), 0)                     // @192-193 u16
-	reservedOK = c.Zero(2) && reservedOK                       // @194-195 reserved
-	st.PersonalTrade = c.Bool()                                // @196
-	maxDur := c.U16()                                          // @197
-	st.U.Unknown199 = dev(c.U8(), 0)                           // @199
-	st.MarketCatID = c.Byte()                                  // @200
-	st.MarketSubID = c.Byte()                                  // @201
-	st.NodeFreeTrade = c.Bool()                                // @202
-	st.U.Unknown203 = dev(c.U8(), 1)                           // @203 default 1
-	st.SkillKeys[0] = c.U32()                                  // @204
-	st.SkillKeys[1] = c.U32()                                  // @208
-	if !c.OK() || c.Pos() != 212 {
-		return st, fmt.Errorf("itemenchant item %d: header ended at %d, want 212", id, c.Pos())
+	reservedOK = c.Repeated(slotFillerSize, slotNone)          // @19-62 fixed slotNone filler (44 bytes; 43 of 0x2e before 5312)
+	st.ItemMaterial = c.U8()                                   // @63
+	st.Weight = float64(c.I32()) / 10000.0                     // @64
+	st.Stackable = c.Bool()                                    // @68
+	st.ApplyDirectly = c.Bool()                                // @69
+	st.Expiration = int(c.U32())                               // @70
+	st.VestedType = c.U8()                                     // @74
+	st.UserVested = c.Bool()                                   // @75
+	st.ForTrade = c.Bool()                                     // @76
+	st.TradeType = c.U8()                                      // @77
+	classMask := c.U64()                                       // @78
+	st.U.Unknown85 = dev(int(c.U32()), 0)                      // @86-89  u32 bitfield (item property flags)
+	reservedOK = c.Zero(4) && reservedOK                       // @90-93 reserved
+	st.U.Unknown93 = dev(c.U8(), 0)                            // @94     (== @99 on all 105 items that set it)
+	reservedOK = c.Zero(3) && reservedOK                       // @95-97 reserved
+	reqLevel := c.U8()                                         // @98
+	st.U.Unknown98 = dev(c.U8(), 0)                            // @99
+	st.U.Unknown99 = dev(c.U8(), 0)                            // @100
+	st.U.Unknown100 = dev(c.U8(), 0)                           // @101
+	maxStack := c.U32()                                        // @102
+	st.LifeExpType = c.U8()                                    // @106
+	st.U.Unknown106 = dev(c.U8(), 0)                           // @107
+	st.U.Unknown107 = dev(c.U8(), 0)                           // @108
+	st.U.Unknown108 = dev(c.U8(), 0)                           // @109
+	reservedOK = c.Zero(1) && reservedOK                       // @110 reserved
+	st.Buy = c.I64()                                           // @111
+	st.Sell = c.I64()                                          // @119
+	st.Repair = int64(c.I32())                                 // @127
+	reservedOK = c.Zero(4) && reservedOK                       // @131-134 reserved
+	eventType := c.U8()                                        // @135
+	st.U.Unknown135 = dev(c.U8(), 0)                           // @136
+	eventP1, eventP2 := c.U32(), c.U32()                       // @137, @141
+	st.U.Unknown144 = dev(int(c.U16()), 0)                     // @145-146 (u16)
+	st.U.Unknown146 = dev(int(c.U32()), 0)                     // @147-150 u32
+	st.U.Unknown150 = dev(int(c.U16()), 0)                     // @151-152 u16
+	st.U.Unknown152 = dev(int(c.U16()), 0)                     // @153-154 u16
+	st.U.Unknown154 = dev(int(c.U32()), 0)                     // @155-158 u32
+	st.U.Unknown158 = dev(c.U8(), 0)                           // @159
+	st.U.Unknown159 = dev(c.U8(), 0)                           // @160, 255 sentinel on some rows
+	st.U.Unknown160 = dev(c.U8(), 0)                           // @161
+	st.U.Unknown161 = dev(c.U8(), 255)                         // @162 default 255
+	st.U.Unknown162 = dev(c.U8(), 255)                         // @163 default 255
+	hideFromNote := c.U8()                                     // @164
+	st.Cash = c.Bool()                                         // @165
+	st.CronEnchant = c.U8()                                    // @166
+	st.U.Unknown166 = dev(c.U8(), 0)                           // @167
+	st.U.Unknown167 = dev(c.U8(), 0)                           // @168
+	st.Dyeable = c.Bool()                                      // @169
+	st.U.Unknown169 = dev(c.U8(), 1)                           // @170 default 1
+	st.U.Unknown170 = dev(int(c.U32()), 0)                     // @171-174 u32 installed character key (u16 before 5312)
+	dyeParts := c.U8()                                         // @175
+	st.U.Unknown173 = dev(c.U8(), 0)                           // @176
+	st.U.Unknown174 = dev(int(c.U16()), 0)                     // @177-178 u16
+	st.U.Unknown176 = dev(int(c.U16()), 0)                     // @179-180 u16
+	st.U.Unknown178 = dev(int(c.U16()), 0)                     // @181-182 u16
+	st.U.Unknown180 = dev(c.U8(), 0)                           // @183 paired with @191
+	st.U.Unknown181 = dev(c.U8(), 0)                           // @184
+	st.U.Unknown182 = dev(int(c.U32()), 0)                     // @185-188 u32
+	reservedOK = c.Zero(2) && reservedOK                       // @189-190 reserved
+	st.U.Unknown188 = dev(c.U8(), 0)                           // @191 paired with @183
+	st.U.Unknown189 = dev(c.U8(), 0)                           // @192
+	st.U.Unknown190 = dev(c.U8(), 0)                           // @193
+	reservedOK = c.Zero(1) && reservedOK                       // @194 reserved
+	st.U.Unknown192 = dev(int(c.U16()), 0)                     // @195-196 u16
+	reservedOK = c.Zero(2) && reservedOK                       // @197-198 reserved
+	st.PersonalTrade = c.Bool()                                // @199
+	maxDur := c.U16()                                          // @200
+	st.U.Unknown199 = dev(c.U8(), 0)                           // @202
+	st.MarketCatID = c.Byte()                                  // @203
+	st.MarketSubID = c.Byte()                                  // @204
+	st.NodeFreeTrade = c.Bool()                                // @205
+	st.U.Unknown203 = dev(c.U8(), 1)                           // @206 default 1
+	st.SkillKeys[0] = c.U32()                                  // @207
+	st.SkillKeys[1] = c.U32()                                  // @211
+	if !c.OK() || c.Pos() != itemHeaderSize {
+		return st, fmt.Errorf("itemenchant item %d: header ended at %d, want %d", id, c.Pos(), itemHeaderSize)
 	}
 	if !reservedOK {
 		return st, fmt.Errorf("itemenchant item %d: reserved header bytes changed", id)
@@ -421,7 +424,7 @@ func decodeItemRow(rec []byte, id uint32) (ItemStat, error) {
 			for i := range st.U.UnknownAfterMarketLimitProperties {
 				value := p.Byte()
 				st.U.UnknownAfterMarketLimitProperties[i] = value
-				if value == 0x77 {
+				if value == itemPropertyNone {
 					paddingStarted = true
 				} else if paddingStarted {
 					postReservedOK = false
@@ -445,10 +448,10 @@ func decodeItemRow(rec []byte, id uint32) (ItemStat, error) {
 		}
 	} else {
 		// Two live rows use legacy icon paths. Preserve their variable section.
-		if len(rec) < 212+itemFooterSize {
+		if len(rec) < itemHeaderSize+itemFooterSize {
 			return st, fmt.Errorf("itemenchant item %d: record too short for post-icon tail (%d bytes)", id, len(rec))
 		}
-		st.U.UnknownPostIconTail = rec[212 : len(rec)-itemFooterSize]
+		st.U.UnknownPostIconTail = rec[itemHeaderSize : len(rec)-itemFooterSize]
 	}
 
 	// --- footer: crystal transfusion group (self-id echo then u16 group) ---

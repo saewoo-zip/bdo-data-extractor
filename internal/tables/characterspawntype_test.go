@@ -40,18 +40,42 @@ func TestDecodeCharacterSpawnTypesPreservesUnknownType(t *testing.T) {
 	}
 }
 
+func TestDecodeCharacterSpawnTypesBeforeClient5312(t *testing.T) {
+	index, data := characterSpawnTypeFixtureKeyed([]spawnTypeTestRow{{key: 40029, types: []int{4}}}, 2)
+	got, err := DecodeCharacterSpawnTypes(index, data)
+	if err != nil {
+		t.Fatalf("DecodeCharacterSpawnTypes: %v", err)
+	}
+	if want := (model.NPCSpawnTypes{model.NPCSpawnTypeImportantNPC}); !reflect.DeepEqual(got[40029], want) {
+		t.Fatalf("spawn types = %v, want %v", got[40029], want)
+	}
+}
+
 type spawnTypeTestRow struct {
-	key   uint16
+	key   uint32
 	types []int
 }
 
+// characterSpawnTypeFixture builds the client 5312 layout: u32 character keys.
 func characterSpawnTypeFixture(rows []spawnTypeTestRow) ([]byte, []byte) {
+	return characterSpawnTypeFixtureKeyed(rows, 4)
+}
+
+// characterSpawnTypeFixtureKeyed builds a PABR index (rows and the 12-byte
+// footer) and the records with keyWidth-byte character keys.
+func characterSpawnTypeFixtureKeyed(rows []spawnTypeTestRow, keyWidth int) ([]byte, []byte) {
+	appendKey := func(dst []byte, key uint32) []byte {
+		if keyWidth == 2 {
+			return binary.LittleEndian.AppendUint16(dst, uint16(key))
+		}
+		return binary.LittleEndian.AppendUint32(dst, key)
+	}
 	index := append([]byte("PABR"), make([]byte, 4)...)
 	binary.LittleEndian.PutUint32(index[4:], uint32(len(rows)))
 	data := binary.LittleEndian.AppendUint32(nil, uint32(len(rows)))
 	for _, row := range rows {
 		offset := len(data)
-		record := binary.LittleEndian.AppendUint16(nil, row.key)
+		record := appendKey(nil, row.key)
 		flags := make([]byte, 46)
 		for _, spawnType := range row.types {
 			flags[spawnType] = 1
@@ -59,9 +83,9 @@ func characterSpawnTypeFixture(rows []spawnTypeTestRow) ([]byte, []byte) {
 		record = append(record, flags...)
 		data = append(data, record...)
 
-		index = binary.LittleEndian.AppendUint16(index, row.key)
+		index = appendKey(index, row.key)
 		index = binary.LittleEndian.AppendUint32(index, uint32(offset))
 		index = binary.LittleEndian.AppendUint32(index, uint32(len(record)))
 	}
-	return index, data
+	return append(index, make([]byte, 12)...), data
 }

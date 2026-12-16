@@ -21,7 +21,7 @@ type CharacterItemServiceRow struct {
 // module name have no active item service and are omitted.
 func DecodeCharacterItemServices(offsetData, data []byte) (map[uint32]CharacterItemServiceRow, error) {
 	rows := make(map[uint32]CharacterItemServiceRow)
-	for rec, err := range bss.IndexedRecordsU16("characterfunction", offsetData, data) {
+	for rec, err := range bss.IndexedCharacterRecords("characterfunction", offsetData, data) {
 		if err != nil {
 			return nil, fmt.Errorf("character function index: %w", err)
 		}

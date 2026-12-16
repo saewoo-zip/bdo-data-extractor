@@ -11,6 +11,24 @@ Consumers should re-run extraction after upgrading — most releases change the 
 
 ## [Unreleased]
 
+### ⚠ Breaking (output changed — re-extract)
+
+- Client 5312 (KR 2026-12-16) widened character keys from u16 to u32. Region
+  `unknown185` now holds only the six character keys; the u16 that shared each u32
+  before is the new `unknown185Values`. Item `unknownAfterMarketLimit79`/`80` follow the
+  new unused-property value (`0x78`).
+
+### Fixed
+
+- Reads the client 5312 layouts: `itemenchant.dbss` (one more slot kind, a u32
+  installed-character key, a 71-entry post-limit property array), `regioninfo.bss`
+  (222-byte head, 173-byte tail), `exploration.bss` (121-byte head), `npcsimply.bss`
+  (35-byte records), `detail_dialogoffset.dbss` (u32 character and dialog columns) and
+  the u32-keyed offset indexes of `characterstatic`, `characterspawntype` and
+  `characterfunction` (`bss.ParseCharacterOffsetIndex`). Earlier layouts still read.
+- `characterstatic.dbss` reads the monster group after the id, so templates with a
+  group get their `npcKind`.
+
 ## [0.1.9] — 2026-08-15
 
 ### ⚠ Breaking (output changed — re-extract)

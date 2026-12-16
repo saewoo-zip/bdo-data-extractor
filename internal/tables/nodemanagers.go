@@ -15,7 +15,7 @@ func DecodeNodeManagerOwners(
 	indexData, data []byte,
 	families map[uint32][]uint32,
 ) (map[uint32]uint32, error) {
-	entries, err := bss.ParseU16OffsetIndex("characterfunction", indexData, len(data))
+	entries, err := bss.ParseCharacterOffsetIndex("characterfunction", indexData, len(data))
 	if err != nil {
 		return nil, fmt.Errorf("parse character-function index: %w", err)
 	}

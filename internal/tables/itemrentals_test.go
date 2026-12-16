@@ -11,6 +11,26 @@ import (
 func TestDecodeItemRentals(t *testing.T) {
 	t.Parallel()
 
+	data := testRentalRecord()
+	rows, err := DecodeItemRentals(testDialogIndex(42152, 1, uint32(len(data))), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkTestRental(t, rows)
+}
+
+func TestDecodeItemRentalsBeforeClient5312(t *testing.T) {
+	t.Parallel()
+
+	data := testRentalRecord()
+	rows, err := DecodeItemRentals(testOffsetIndex(42152|uint32(1)<<16, uint32(len(data))), data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkTestRental(t, rows)
+}
+
+func testRentalRecord() []byte {
 	var record bytes.Buffer
 	writeTestUTF16(&record, "!getitemcount(23004,0)>0;getlevel()>44;checkClass(0);")
 	writeTestUTF16(&record, "[Rental] Kaia Longsword")
@@ -18,13 +38,11 @@ func TestDecodeItemRentals(t *testing.T) {
 	_ = binary.Write(&record, binary.LittleEndian, uint16(0))
 	writeTestUTF16(&record, "A contribution-point weapon.")
 	writeTestUTF16(&record, "buyItemByPoint(23004,0,1,5,50)")
+	return record.Bytes()
+}
 
-	data := record.Bytes()
-	offset := testOffsetIndex(42152|uint32(1)<<16, uint32(len(data)))
-	rows, err := DecodeItemRentals(offset, data)
-	if err != nil {
-		t.Fatal(err)
-	}
+func checkTestRental(t *testing.T, rows []ItemRentalRow) {
+	t.Helper()
 	if len(rows) != 1 {
 		t.Fatalf("got %d rows, want 1", len(rows))
 	}
@@ -81,6 +99,20 @@ func writeTestUTF16(buf *bytes.Buffer, value string) {
 	_, _ = buf.Write(encoded)
 }
 
+// testDialogIndex is a one-row detail_dialogoffset.dbss of client 5312:
+// [u32 character, u32 dialog index, u32 offset, u32 size] and the footer.
+func testDialogIndex(character, dialog, size uint32) []byte {
+	data := append([]byte("PABR"), make([]byte, 4+16+12)...)
+	binary.LittleEndian.PutUint32(data[4:], 1)
+	binary.LittleEndian.PutUint32(data[8:], character)
+	binary.LittleEndian.PutUint32(data[12:], dialog)
+	binary.LittleEndian.PutUint32(data[16:], 0)
+	binary.LittleEndian.PutUint32(data[20:], size)
+	return data
+}
+
+// testOffsetIndex is a one-row detail_dialogoffset.dbss before client 5312,
+// whose key packs the dialog index in the high word.
 func testOffsetIndex(key, size uint32) []byte {
 	data := append([]byte("PABR"), make([]byte, 16)...)
 	binary.LittleEndian.PutUint32(data[4:], 1)

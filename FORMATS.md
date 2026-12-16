@@ -88,8 +88,8 @@ the bytes are already readable.
 Structured data tables. Records are byte-packed C++ object dumps: fixed scalars,
 fixed arrays, and length-prefixed strings/lists in declaration order. Production
 decoders walk each record with `bss.Cursor` (see `internal/bss/cursor.go`). Offset
-indexes are iterated with `bss.IndexedRecords` / `IndexedRecordsU16`
-(`iter.Seq2[IndexedRecord, error]`).
+indexes are iterated with `bss.IndexedRecords` / `IndexedRecordsU16` /
+`IndexedCharacterRecords` (`iter.Seq2[IndexedRecord, error]`).
 
 - **PABR** (magic `PABR` = `0x52424150` at offset 0): the **string table is at the
   end**. The last 8 bytes are an `int64` pointer to it; at that pointer sits the string
@@ -111,9 +111,18 @@ Most data tables have a sibling `<name>offset.dbss` locating each record
 | Row size | @ | Type | Field | Notes |
 |---:|---:|---|---|---|
 | 12 | 0/4/8 | u32 ×3 | key / offset / size | Column order varies and is detected from valid non-overlapping slices |
-| 10 | 0 | u16 | key | Compact form used by character-oriented tables |
+| 10 | 0 | u16 | key | Compact form used by non-character tables (`mentaltheme`, `itemsubgroup`, `buff`, …) |
 | 10 | 2 | u32 | offset | Byte offset in the paired data file |
 | 10 | 6 | u32 | size | Record byte length |
+
+**Character-keyed tables** (`characterstatic`, `characterspawntype`, `characterfunction`,
+`intimacyrelation`, `npcpersonality`, …) used the compact 10-byte row until client 5312
+(2026-12-16), which widened every character key from u16 to u32: their rows are now
+`[u32 key][u32 offset][u32 size]`. `bss.ParseCharacterOffsetIndex` reads both and takes
+the key width whose rows fill the index exactly (a PABR index ends with a 12-byte
+footer after the rows); records that repeat the key use the same width
+(`bss.CharacterOffsetIndexKeyWidth`). The general 12-byte reader is not used for them
+because it guesses columns by content.
 
 The header is either `[u32 count]` or `["PABR"][u32 count]`. For 12-byte rows, the
 index may be sorted by key, so offsets are not necessarily monotonic. Detect the
@@ -130,8 +139,13 @@ enchant-entry rows (keys ~3e8); a true item row also has `u32 @0 == key`.
 
 ### Fixed scalar header
 
-Read positionally from @0 to @212 (`internal/tables/items.go`). Offsets are byte-exact
-and unaligned:
+Read positionally from @0 to @215 (`internal/tables/items.go`). Offsets are byte-exact
+and unaligned. They are those of client 5312 (2026-12-16), which added one slot kind
+(the "none" value went from 46 to 47 and the filler grew by one byte, so every field
+from @62 moved by +1) and widened the installed character key at @171 from u16 to u32
+(every field from the old @172 moved by +3 in total). The JSON names of the unknown
+fields (`unknown85`, …) keep the offsets of the earlier layout so consumer keys stay
+stable:
 
 | @ | Type | Field | Notes |
 |---|---|---|---|
@@ -142,47 +156,48 @@ and unaligned:
 | 7 | byte | equipType | equip slot sub-type → `equipInfo.type` |
 | 14 | byte | equipSlot | `__eEquipSlotNo` → `equipInfo.slot` (equip only) |
 | 15 | byte | equipKind | 0 Weapon / 1 Armor / 2 Other |
-| 16 | byte×3 | extraSlots | front-packed occupied slots for multi-slot costumes; 46 = none |
-| 19 | byte×43 | slot filler | always `0x2e` |
-| 62 | byte | itemMaterial | material/model family |
-| 63 | i32 | weight | ÷10000 = LT |
-| 67 | bool | stackable | |
-| 68 | bool | applyDirectly | consumed on obtain |
-| 69 | u32 | expirationMinutes | |
-| 73 | byte | vestedType | binding enum |
-| 74 | bool | userVested | family/character-bound |
-| 75 | bool | forTrade | trade-goods item |
-| 76 | byte | tradeType | |
-| 77 | u64 | classMask | one bit per class; newer classes in the high dword (read u64); all-class = most bits, so test by popcount not equality |
-| 97 | byte | requiredLevel | kept when 1 < v ≤ 100 |
-| 101 | u32 | maxStack | `0x7FFFFFFF` / `0xFFFFFF00` = unlimited |
-| 105 | byte | lifeExpType | |
-| 110 | i64 | buyPrice | |
-| 118 | i64 | sellPrice | |
-| 126 | i32 | repairPrice | |
-| 134 | byte | eventType | 0/171 = none |
-| 136 | u32 | eventParam1 | |
-| 140 | u32 | eventParam2 | |
-| 146 | u32 | unknown146 | 0 dominant; `0xffffffff` sentinel on some rows |
-| 150 | u16 | unknown150 | 0 dominant; `0xffff` sentinel on some rows |
-| 152 | u16 | unknown152 | 0 dominant; commonly 1000 when set |
-| 154 | u32 | unknown154 | 0 dominant |
-| 163 | byte | hideFromNote | `shownInNote = (== 0)` |
-| 164 | bool | cash | pearl-shop item |
-| 165 | byte | cronEnchant | |
-| 168 | bool | dyeable | |
-| 172 | byte | dyeParts | kept when 0 < v ≤ 30 |
-| 196 | bool | personalTrade | |
-| 197 | u16 | maxDurability | equipment only; large value = no-durability sentinel |
-| 200 | byte | marketCategory id | → localization table 44 |
-| 201 | byte | marketSubCategory id | |
-| 202 | bool | nodeFreeTrade | |
-| 204 | u32 | skillKey[0] | primary consumable skill → effect chain (§7) |
-| 208 | u32 | skillKey[1] | additional skill; used by composite meals and a small number of other items |
+| 16 | byte×3 | extraSlots | front-packed occupied slots for multi-slot costumes; 47 = none (46 before 5312) |
+| 19 | byte×44 | slot filler | always the none value `0x2f` (43 × `0x2e` before 5312) |
+| 63 | byte | itemMaterial | material/model family |
+| 64 | i32 | weight | ÷10000 = LT |
+| 68 | bool | stackable | |
+| 69 | bool | applyDirectly | consumed on obtain |
+| 70 | u32 | expirationMinutes | |
+| 74 | byte | vestedType | binding enum |
+| 75 | bool | userVested | family/character-bound |
+| 76 | bool | forTrade | trade-goods item |
+| 77 | byte | tradeType | |
+| 78 | u64 | classMask | one bit per class; newer classes in the high dword (read u64); all-class = most bits, so test by popcount not equality |
+| 98 | byte | requiredLevel | kept when 1 < v ≤ 100 |
+| 102 | u32 | maxStack | `0x7FFFFFFF` / `0xFFFFFF00` = unlimited |
+| 106 | byte | lifeExpType | |
+| 111 | i64 | buyPrice | |
+| 119 | i64 | sellPrice | |
+| 127 | i32 | repairPrice | |
+| 135 | byte | eventType | 0/171 = none |
+| 137 | u32 | eventParam1 | |
+| 141 | u32 | eventParam2 | |
+| 147 | u32 | unknown146 | 0 dominant; `0xffffffff` sentinel on some rows |
+| 151 | u16 | unknown150 | 0 dominant; `0xffff` sentinel on some rows |
+| 153 | u16 | unknown152 | 0 dominant; commonly 1000 when set |
+| 155 | u32 | unknown154 | 0 dominant |
+| 164 | byte | hideFromNote | `shownInNote = (== 0)` |
+| 165 | bool | cash | pearl-shop item |
+| 166 | byte | cronEnchant | |
+| 169 | bool | dyeable | |
+| 171 | u32 | unknown170 | character key of the object the item installs (58012 → 2065); u16 at @170 before 5312 |
+| 175 | byte | dyeParts | kept when 0 < v ≤ 30 |
+| 199 | bool | personalTrade | |
+| 200 | u16 | maxDurability | equipment only; large value = no-durability sentinel |
+| 203 | byte | marketCategory id | → localization table 44 |
+| 204 | byte | marketSubCategory id | |
+| 205 | bool | nodeFreeTrade | |
+| 207 | u32 | skillKey[0] | primary consumable skill → effect chain (§7) |
+| 211 | u32 | skillKey[1] | additional skill; used by composite meals and a small number of other items |
 
 Bytes not yet identified are captured as typed, deviation-only `ItemUnknowns`
 (`unknown8`, `unknown85`, …). Constant runs are consumed and validated, so the
-header ends exactly at @212 without relying on an anchor.
+header ends exactly at @215 without relying on an anchor.
 
 ### `EItemType` and the tooltip label
 
@@ -247,17 +262,17 @@ offset only works when all three strings are empty.
 | 18 | UTF-16×3 | client messages | three `[i64 chars][UTF-16LE]` strings |
 | variable | i64 | marketRegisterLimit | follows the third string; positive values below 2³² are retained |
 
-The limit is followed by a 105-byte fixed prefix:
+The limit is followed by a 106-byte fixed prefix (105 before client 5312):
 
 | Relative @ from limit end | Type | Field | Notes |
 |---:|---|---|---|
 | 0 | u8 | unknown | small enum |
 | 1 | u32 | enhancement group key | specific family; normally `enhancementType × 1000 + subtype` |
 | 5 | u32 | enhancement type | broad enhancement system listed below |
-| 9 | byte×70 | unknown property array | front-packed; unused entries are `0x77` |
-| 79 | u8 | unknown | flag-like |
-| 80 | u8 | unknown | flag-like |
-| 81 | u32×6 | unknown rates | commonly 1,000,000 |
+| 9 | byte×71 | unknown property array | front-packed; unused entries are `0x78` (70 entries of `0x77` before 5312) |
+| 80 | u8 | unknown | JSON `unknownAfterMarketLimit79`; the unused value `0x78` on almost every item |
+| 81 | u8 | unknown | JSON `unknownAfterMarketLimit80`; likewise |
+| 82 | u32×6 | unknown rates | commonly 1,000,000; JSON `unknownAfterMarketLimit81`.. keep the pre-5312 offsets |
 
 The enhancement key distinguishes families within one type. For example, Kharazad
 uses keys 21000–21003 for necklace, ring, belt and earring, while Preonne uses
@@ -1410,11 +1425,14 @@ description = territory). Folds into `world.json`.
 
 Every map region (1,572): key, names, territory membership, world positions, flags and
 warehouse groups. The file is PABR with a UTF-16 string table. Each variable record is
-a 210-byte head, two counted lists and a 171-byte tail. Record size is
-`389 + 2×warehouseGroupCount + 12×extraPositionCount`; the odd fixed size means fields
-do not remain naturally aligned between records.
+a 222-byte head, two counted lists and a 173-byte tail. Record size is
+`403 + 2×warehouseGroupCount + 12×extraPositionCount`; the odd fixed size means fields
+do not remain naturally aligned between records. Client 5312 (2026-12-16) widened the
+character keys of @185 and of the tail's last field from u16 to u32 (210-byte head,
+171-byte tail and 389 bytes before); all 1,595 records of that client read to the
+string table.
 
-The 210-byte head is:
+The 222-byte head is:
 
 | @ | Type | Field | Notes |
 |---:|---|---|---|
@@ -1477,8 +1495,8 @@ The 210-byte head is:
 | 173 | u32 | unknown173 | Unidentified value |
 | 177 | u32 | unknown177 | Unidentified value |
 | 181 | u32 | unknown181 | Observed as `0xffffffff` |
-| 185 | u32 ×6 | unknown185 | Unidentified ids, populated mainly on towns |
-| 209 | bool | unknown209 | Unidentified flag |
+| 185 | (u32, u16) ×6 | unknown185, unknown185Values | Six (character key, value) pairs, populated mainly on towns (keys such as 40044); the value is 0 or a small number. Before 5312 each pair was one u32, key in the low word and value in the high word |
+| 221 | bool | unknown209 | Unidentified flag (the JSON name keeps the pre-5312 offset) |
 
 The variable portion immediately follows the head:
 
@@ -1489,7 +1507,7 @@ The variable portion immediately follows the head:
 | 4 + n×2 | u32 | extraPositionCount | Number of following positions |
 | 8 + n×2 | f32 ×3 ×m | extraPositions | Additional world-map marks for oversized regions |
 
-The final 171 bytes begin after both lists. Tail offsets below are relative to the start
+The final 173 bytes begin after both lists. Tail offsets below are relative to the start
 of that block:
 
 | Tail @ | Type | Field | Notes |
@@ -1531,7 +1549,7 @@ of that block:
 | 158 | u32 | unknownTail158 | Unidentified value |
 | 162 | u32 | unknownTail162 | Unidentified value |
 | 166 | u8 ×3 | reserved | Zero |
-| 169 | u16 | guildWharfManagerCharacterKey | Joins guild-wharf service characters such as Robert and Sebastian |
+| 169 | u32 | guildWharfManagerCharacterKey | Joins guild-wharf service characters such as Robert and Sebastian (u16 before 5312) |
 
 `tables.DecodeRegionInfo` reads these fields sequentially, preserves every typed
 unknown, requires all reserved spans to remain zero, validates list and string bounds,
@@ -1585,7 +1603,8 @@ record is canonical and the others reference it through `variantOf`.
 ## 12. `exploration.bss` — worldmap nodes
 
 The 1,037 worldmap nodes (the node-manager network). PABR, UTF-16 string table.
-Byte-packed: a fixed 117-byte head, then seven counted u32 lists per record, then a
+Byte-packed: a fixed 121-byte head (117 before client 5312, which widened the two
+character ids at +43 from u16 to u32), then seven counted u32 lists per record, then a
 footer table after the last record:
 
 | @ | Type | Field | Notes |
@@ -1602,7 +1621,7 @@ footer table after the last record:
 | 15 | u8 | zero | Reserved |
 | 16 | u8 | networkFlag | 1 = normal network node; 0 = special town/sea/district/battlefield location |
 | 17 | u8 | unknown17 | Tracks main/sub state except on two Ossuary records and Velia Beach |
-| 18 | u8 | mainCopy | Exact copy of the main/sub state at +116 |
+| 18 | u8 | mainCopy | Exact copy of the main/sub state at +120 |
 | 19 | u8 | zoneIndex | Sparse special-content index |
 | 20 | u8 | zoneCategory | 1 island; 2 coastal; 5 inland/desert; 6 battlefield/ocean |
 | 21 | u8 | grindZone | Sparse Marni/Elvia grind-zone index |
@@ -1612,16 +1631,16 @@ footer table after the last record:
 | 31 | f32 | radius | Map influence radius |
 | 35 | f32 | radiusSquared | Cached `radius²` |
 | 39 | u32 | unknown39 | Small internal value; 13 distinct values observed |
-| 43 | u16 | managerFamilyCharacterId | character-template id repeated across a managed node family |
-| 45 | u16 | representativeId | town ruler/representative character id; joins `npcs.json` |
-| 47 | u32 | packedNodeIndex | `0x20000` flag plus low 17-bit node enumeration; build retains the low 17 bits |
-| 51 | u32 | packedAreaId | `areaId << 16`; 44 world-map areas/sectors observed |
-| 55 | u8 ×36 | zero | Reserved |
-| 91 | u8 ×3 | zero | Reserved |
-| 94 | u8 | contribution | Contribution-point cost; observed range 0–3 |
-| 95 | u8 ×9 | zero | Reserved |
-| 104 | f32 ×3 | explorationPosition | exploration/label anchor; not a reliable parent relation |
-| 116 | u8 | subFlag | 0 = main node; 1 = sub-node |
+| 43 | u32 | managerFamilyCharacterId | character-template id repeated across a managed node family (u16 before 5312) |
+| 47 | u32 | representativeId | town ruler/representative character id; joins `npcs.json` (u16 at +45 before 5312) |
+| 51 | u32 | packedNodeIndex | `0x20000` flag plus low 17-bit node enumeration; build retains the low 17 bits |
+| 55 | u32 | packedAreaId | `areaId << 16`; 44 world-map areas/sectors observed |
+| 59 | u8 ×36 | zero | Reserved |
+| 95 | u8 ×3 | zero | Reserved |
+| 98 | u8 | contribution | Contribution-point cost; observed range 0–3 |
+| 99 | u8 ×9 | zero | Reserved |
+| 108 | f32 ×3 | explorationPosition | exploration/label anchor; not a reliable parent relation |
+| 120 | u8 | subFlag | 0 = main node; 1 = sub-node |
 
 `nodeKind` is the client's `CppEnums.ExplorationNodeType`: Normal=0, Village=1,
 City=2, Gate=3, Farm=4, Trade=5, Collect=6, Quarry=7, Logging=8, Dangerous=9,
@@ -1647,7 +1666,7 @@ Excavation=15. The table adds the practical meaning observed on the world map:
 | 14 | Craft | Animal-product or other crafting production |
 | 15 | Excavation | Excavation or special-workshop production |
 
-From @117, every record ends with seven counted lists:
+From @121, every record ends with seven counted lists:
 
 | List | Layout | Meaning |
 |---:|---|---|
@@ -1669,11 +1688,11 @@ The actual per-node position and connection graph are in
 `waypoint_binary/mapdata_realexplore2.bwp`; a node→territory field is not stored, so the
 build derives territory from the nearest region by x/z distance. A main node's children
 are its directly connected non-main neighbors in that graph; this matches every shared
-public plant-zone parent relation, whereas @104 co-location does not.
+public plant-zone parent relation, whereas @108 co-location does not.
 
 ### `characterfunction.dbss` — NPC services and manager-family ordering
 
-The compact 10-byte offset index is keyed by character-template id. The full variable
+The character offset index (§2; 12-byte rows since client 5312) is keyed by character-template id. The full variable
 record remains only partially mapped. Its prefix describes the NPC's first item-service
 module, when one is active:
 
@@ -1727,13 +1746,19 @@ manager`.
 
 ### `detail_dialog.dbss` — conditioned contribution-point rentals
 
-`detail_dialogoffset.dbss` is a standard 12-byte offset index. Its u32 key packs the
-placed dialogue variant in the high word and the character-template id in the low word:
+`detail_dialogoffset.dbss` is PABR, a u32 count, 16-byte rows and the 12-byte footer
+since client 5312:
 
-| Bits | Field | Join |
-|---:|---|---|
-| 0–15 | characterKey | `npcsimply.bss` and `characterfunction.dbss` |
-| 16–31 | dialogIndex | A placed NPC variant's `regioninfo` spawn record |
+| Row @ | Type | Field | Join |
+|---:|---|---|---|
+| 0 | u32 | characterKey | `npcsimply.bss` and `characterfunction.dbss` |
+| 4 | u32 | dialogIndex | A placed NPC variant's `regioninfo` spawn record |
+| 8 | u32 | offset | |
+| 12 | u32 | size | |
+
+Before it the file was a standard 12-byte offset index whose u32 key packed the
+character key in the low word and the dialog index in the high word. `DecodeItemRentals`
+reads both (the 5312 layout is the one whose rows fill the file exactly).
 
 The dialogue record contains several node variants. A normal action node (`variant=0`)
 has this variable-width layout:
@@ -1828,26 +1853,28 @@ granular loot/drop/yield data is server-side and not shipped here.**
 
 ### `npcsimply.bss` — NPC identity
 
-PABR with fixed 33-byte records and an 8-bit string table. English names and titles come
-from localization table 6; the embedded strings are Korean.
+PABR with fixed 35-byte records (33 before client 5312, whose id was a u16) and an 8-bit
+string table. English names and titles come from localization table 6; the embedded
+strings are Korean. `DecodeNPCs` takes the layout whose records tile the record area.
 
 | @ | Type | Field | Notes |
 |---:|---|---|---|
-| 0 | u16 | characterId | NPC character-template key |
-| 2 | u8 ×18 | unknown | Unmapped fixed fields |
-| 20 | u32 | packedNameRef | String-table index is `value >> 8` |
-| 24 | u32 | packedTitleRef | String-table index is `value >> 8` |
-| 28 | u8 ×5 | unknownTail | Unmapped |
+| 0 | u32 | characterId | NPC character-template key |
+| 4 | u8 ×18 | unknown | Unmapped fixed fields |
+| 22 | u32 | packedNameRef | String-table index is `value >> 8` |
+| 26 | u32 | packedTitleRef | String-table index is `value >> 8` |
+| 30 | u8 ×5 | unknownTail | Unmapped |
 
 ### `characterspawntype.dbss` — map/service roles
 
-The data starts with `[u32 count]`, followed by 24,008 fixed 48-byte records. Its
-companion uses the compact 10-byte offset index.
+The data starts with `[u32 count]`, followed by fixed 50-byte records (24,558 in
+client 5312; 48-byte records with a u16 id before it). Its companion is the character
+offset index (§2).
 
 | Record @ | Type | Field | Notes |
 |---:|---|---|---|
-| 0 | u16 | characterId | Must equal the offset-index key |
-| 2 | u8 ×46 | roleFlags | Byte index is `CppEnums.SpawnType`; every byte is 0 or 1 |
+| 0 | u32 | characterId | Must equal the offset-index key |
+| 4 | u8 ×46 | roleFlags | Byte index is `CppEnums.SpawnType`; every byte is 0 or 1 |
 
 The 46 role indices exposed by `model.NPCSpawnType` are:
 
@@ -1882,8 +1909,8 @@ the shipped Lua enum, so it remains explicitly unknown.
 
 ### `characterstatic.dbss` — interaction/model metadata
 
-This is render and interaction metadata, not combat stats. It uses the compact 10-byte
-offset index keyed by character-template id. Records are variable because the first two
+This is render and interaction metadata, not combat stats. It uses the character offset
+index (§2) keyed by character-template id. Records are variable because the first two
 scripts are length-prefixed UTF-16 strings. In the table, `p` is the first byte after
 `script2`:
 
@@ -1894,9 +1921,14 @@ scripts are length-prefixed UTF-16 strings. In the table, `p` is the first byte 
 | 9 | i64 + UTF-16 | script1 | `[i64 charCount][charCount × u16]` |
 | after script1 | i64 + UTF-16 | script2 | Same encoding |
 | p | u8 | unknown | Unmapped delimiter |
-| p + 1 | u32 | characterId | Must equal the offset-index key when parsing lands cleanly |
-| p + 5 | u32 | npcKind | Semantic entity-kind bitfield; high combat flags remain partly unmapped |
-| p + 9 | u32 ×n | configFields | Raw structured fields retained until the model path |
+| p + 1 | u32 | characterId | Must equal the offset-index key when parsing lands cleanly (u16 before client 5312) |
+| p + 5 | u16 | monsterGroup | The group of `killMonsterGroup(group, n)` in quest conditions; 0 on most templates |
+| p + 7 | u32 | npcKind | Semantic entity-kind bitfield; high combat flags remain partly unmapped |
+| p + 11 | u32 ×n | configFields | Raw structured fields retained until the model path |
+
+Before client 5312 the id was a u16 and every later field sat two bytes earlier. The
+decoder used to read the u16 id and the group as one u32, so the templates with a group
+had no npcKind; it now reads the group as its own field in both layouts.
 | variable | ASCII | modelPath | Longest printable path containing `/`, e.g. `npc/...` |
 
 `getknowledge(N);` in either script provides the exact character→knowledge-card link.

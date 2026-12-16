@@ -11,22 +11,23 @@ import (
 
 func TestDecodeItemRowVariablePostIconStrings(t *testing.T) {
 	const id = 1234
-	record := make([]byte, 212)
+	record := make([]byte, itemHeaderSize)
 	binary.LittleEndian.PutUint32(record, id)
 	record[4] = eItemTypeEquip
 	record[7] = 1
 	record[12] = 2
 	record[14] = 0
 	record[15] = 0
-	for i := 16; i < 62; i++ {
+	for i := 16; i < 63; i++ { // three extra slots and the 44-byte filler
 		record[i] = slotNone
 	}
-	record[161] = 255
 	record[162] = 255
-	record[169] = 1
-	record[203] = 1
-	binary.LittleEndian.PutUint32(record[204:], 123<<16|1)
-	binary.LittleEndian.PutUint32(record[208:], 456<<16|1)
+	record[163] = 255
+	record[170] = 1
+	binary.LittleEndian.PutUint32(record[171:], 2065) // the installed character key, a u32 since client 5312
+	record[206] = 1
+	binary.LittleEndian.PutUint32(record[207:], 123<<16|1)
+	binary.LittleEndian.PutUint32(record[211:], 456<<16|1)
 
 	record = appendUTF8(record, "New_Icon/test.dds")
 	post := []byte{1, 0, 9, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 2, 1, 0}
@@ -39,9 +40,9 @@ func TestDecodeItemRowVariablePostIconStrings(t *testing.T) {
 	record = append(record, 0)
 	record = binary.LittleEndian.AppendUint32(record, 0)
 	record = binary.LittleEndian.AppendUint32(record, 21)
-	properties := [70]uint8{0, 1, 0}
+	properties := [71]uint8{0, 1, 0}
 	for i := 3; i < len(properties); i++ {
-		properties[i] = 0x77
+		properties[i] = itemPropertyNone
 	}
 	record = append(record, properties[:]...)
 	record = append(record, 0, 1)
@@ -64,6 +65,9 @@ func TestDecodeItemRowVariablePostIconStrings(t *testing.T) {
 	}
 	if stat.SkillKeys != [2]uint32{123<<16 | 1, 456<<16 | 1} {
 		t.Fatalf("skill keys = %v", stat.SkillKeys)
+	}
+	if got := stat.U.Unknown170; got == nil || *got != 2065 {
+		t.Fatalf("installed character key = %v, want 2065", got)
 	}
 	if got := stat.U.UnknownPostIconStrings; got != [3]string{"first", "second", "third"} {
 		t.Fatalf("post-icon strings = %q", got)
