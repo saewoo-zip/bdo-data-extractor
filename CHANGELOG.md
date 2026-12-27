@@ -35,6 +35,41 @@ Consumers should re-run extraction after upgrading — most releases change the 
 - `characterstatic.dbss` reads the monster group after the id, so templates with a
   group get their `npcKind`.
 
+## [0.1.10] — 2026-12-03
+
+Brings extraction up to date with client versions 3464 and 3513, which broke `build` after
+0.1.9, while older clients still decode. Re-extract after upgrading. Most of this release is
+[@Hebilicious](https://github.com/Hebilicious)'s work ([#6](https://github.com/iDevelopThings/bdo-data-extractor/pull/6)) — thank you.
+
+### Fixed
+
+- Territory records support both the leading-flags and trailing-flag layouts.
+  The trailing-flag layout leaves `autonomous` unset.
+- `build` runs against client version 3464 (2026-10-07). Both layouts below are detected
+  from the data, so older clients still decode.
+  - `buffoffset.dbss` keys buffs by `u32` in 12-byte rows, each `buff.dbss` record leads
+    with a `u32` index, and `skill.dbss` lists `u32` buff indices. The items stage
+    failed with `buff: offset index has 832 usable rows, want 44683`, and the world and
+    NPC stages failed after it.
+  - `experience.bss` records are 236 bytes: the reserved block after the class and
+    level grew from 20 to 28 bytes. The character progression stage failed with
+    `experience: 1453240 record-area bytes do not tile into 29872-byte class groups`.
+- `build` runs against client version 3513 (2026-11). `experience.bss` stores each
+  level's experience as a `u64` after the class and level, so the character progression
+  stage failed with `experience: class 0 level 0 has nonzero reserved character-stat bytes`;
+  the item subgroup index widens its key from `u16` to `u32` and adds two bytes before
+  each subgroup's item count. Older layouts still decode.
+- Quest conditions and Adventure Journal bonuses come from the same record walk.
+  The decoder validates quest IDs in file order and reads the counted reward lists,
+  including the quest layout with an 11-byte trailer and expanded reward header.
+
+### Added
+
+- Character level rules carry each level's `experience` value (client 3513 and later; older
+  clients store none, so the field is omitted).
+- Territories expose their supply group keys as `supplyKeys` — `extraKey` turns out to be the
+  first of these — and the trailing-flag layout's unclassified scalar as `unknownTail`.
+
 ## [0.1.9] — 2026-08-15
 
 ### ⚠ Breaking (output changed — re-extract)
@@ -551,7 +586,8 @@ the PAZ archives, the `.bss`/`.dbss` binary tables, the per-item recipe XMLs and
 localization — into JSON (`items.json`, `recipes.json`, and more), plus decoded item icons.
 Distributed via `go install …@latest`.
 
-[Unreleased]: https://github.com/iDevelopThings/bdo-data-extractor/compare/v0.1.9...HEAD
+[Unreleased]: https://github.com/iDevelopThings/bdo-data-extractor/compare/v0.1.10...HEAD
+[0.1.10]: https://github.com/iDevelopThings/bdo-data-extractor/compare/v0.1.9...v0.1.10
 [0.1.9]: https://github.com/iDevelopThings/bdo-data-extractor/compare/v0.1.8...v0.1.9
 [0.1.8]: https://github.com/iDevelopThings/bdo-data-extractor/compare/v0.1.7...v0.1.8
 [0.1.7]: https://github.com/iDevelopThings/bdo-data-extractor/compare/v0.1.6...v0.1.7

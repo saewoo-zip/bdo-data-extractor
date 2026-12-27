@@ -102,39 +102,49 @@ func ParseOffsetIndex(b []byte, dataLen int) ([]IndexEntry, error) {
 // and skipped, so one odd row from a patch can't drop the table; a malformed
 // header, or an index where no row survives, is still an error.
 func ParseU16OffsetIndex(name string, b []byte, dataLen int) ([]IndexEntry, error) {
-	header, count, err := offsetIndexHeader(name, b)
-	if err != nil {
-		return nil, err
-	}
-	if header+count*10 > len(b) {
-		return nil, fmt.Errorf("%s: bad u16 offset-index count %d (index is %d bytes)", name, count, len(b))
-	}
-	return parseKeyedOffsetRows(name, b, header, count, 2, dataLen)
+	return parseKeyedOffsetIndex(name, b, dataLen, 2)
+}
+
+// ParseU32KeyOffsetIndex decodes an offset index whose records are
+// [u32 key, u32 offset, u32 size], with the same headers and row handling as
+// ParseU16OffsetIndex. Tables whose keys outgrew u16 moved to this layout.
+func ParseU32KeyOffsetIndex(name string, b []byte, dataLen int) ([]IndexEntry, error) {
+	return parseKeyedOffsetIndex(name, b, dataLen, 4)
+}
+
+// HasU32KeyRows reports whether an offset index's declared rows are 12 bytes
+// wide ([u32 key, u32 offset, u32 size]) rather than 10 ([u16 key, …]): its
+// body holds count*12 bytes, which a 10-byte index of any real size cannot.
+func HasU32KeyRows(b []byte) bool {
+	header, count, ok := offsetIndexHeader(b)
+	return ok && count > 0 && header+count*12 <= len(b)
 }
 
 // ParseCharacterOffsetIndex decodes the offset index of a table keyed by
 // character key. Client 5312 widened character keys from u16 to u32, so its
 // rows are [u32 key, u32 offset, u32 size]; older clients store
-// [u16 key, u32 offset, u32 size]. The key width is the one whose rows fill the
-// index exactly (header + count rows, plus the 12-byte footer of a PABR index);
-// an index that fits neither width is an error. Unusable rows are handled as in
-// ParseU16OffsetIndex.
+// [u16 key, u32 offset, u32 size]. An index whose rows fit neither width is an
+// error. Unusable rows are handled as in ParseU16OffsetIndex.
 func ParseCharacterOffsetIndex(name string, b []byte, dataLen int) ([]IndexEntry, error) {
 	keyWidth, err := CharacterOffsetIndexKeyWidth(name, b)
 	if err != nil {
 		return nil, err
 	}
-	header, count, _ := offsetIndexHeader(name, b)
-	return parseKeyedOffsetRows(name, b, header, count, keyWidth, dataLen)
+	return parseKeyedOffsetIndex(name, b, dataLen, keyWidth)
 }
 
 // CharacterOffsetIndexKeyWidth is the byte width of the character keys of an
 // offset index read by ParseCharacterOffsetIndex: 4 (client 5312 and later) or
-// 2. Records that repeat the key use the same width.
+// 2. It is the width whose rows fill the index exactly (header + count rows,
+// plus the 12-byte footer of a PABR index), so an index that changed in another
+// way is refused. Records that repeat the key use the same width.
 func CharacterOffsetIndexKeyWidth(name string, b []byte) (int, error) {
-	header, count, err := offsetIndexHeader(name, b)
-	if err != nil {
-		return 0, err
+	header, count, ok := offsetIndexHeader(b)
+	if !ok {
+		return 0, fmt.Errorf("%s: offset index too small (%d bytes)", name, len(b))
+	}
+	if count <= 0 {
+		return 0, fmt.Errorf("%s: bad offset-index count %d (index is %d bytes)", name, count, len(b))
 	}
 	footer := 0
 	if header == 8 {
@@ -151,35 +161,37 @@ func CharacterOffsetIndexKeyWidth(name string, b []byte) (int, error) {
 // pabrFooterSize is the trailing block after the rows of a PABR index.
 const pabrFooterSize = 12
 
-func offsetIndexHeader(name string, b []byte) (header, count int, err error) {
-	if len(b) < 4 {
-		return 0, 0, fmt.Errorf("%s: offset index too small (%d bytes)", name, len(b))
-	}
-	header = 4
-	count = int(U32(b, 0))
+func offsetIndexHeader(b []byte) (header, count int, ok bool) {
 	if len(b) >= 8 && string(b[:4]) == "PABR" {
-		header = 8
-		count = int(U32(b, 4))
+		return 8, int(U32(b, 4)), true
 	}
-	if count <= 0 {
-		return 0, 0, fmt.Errorf("%s: bad offset-index count %d (index is %d bytes)", name, count, len(b))
+	if len(b) >= 4 {
+		return 4, int(U32(b, 0)), true
 	}
-	return header, count, nil
+	return 0, 0, false
 }
 
-func parseKeyedOffsetRows(name string, b []byte, header, count, keyWidth, dataLen int) ([]IndexEntry, error) {
-	rowSize := keyWidth + 8
+func parseKeyedOffsetIndex(name string, b []byte, dataLen, keySize int) ([]IndexEntry, error) {
+	rowSize := keySize + 8
+	header, count, ok := offsetIndexHeader(b)
+	if !ok {
+		return nil, fmt.Errorf("%s: u%d offset index too small (%d bytes)", name, keySize*8, len(b))
+	}
+	if count <= 0 || header+count*rowSize > len(b) {
+		return nil, fmt.Errorf("%s: bad u%d offset-index count %d (index is %d bytes)", name, keySize*8, count, len(b))
+	}
+
 	out := make([]IndexEntry, 0, count)
 	for i := range count {
 		o := header + i*rowSize
-		key := uint32(U16(b, o))
-		if keyWidth == 4 {
-			key = U32(b, o)
+		key := U32(b, o)
+		if keySize == 2 {
+			key = uint32(U16(b, o))
 		}
 		entry := IndexEntry{
 			Key:    key,
-			Offset: U32(b, o+keyWidth),
-			Size:   U32(b, o+keyWidth+4),
+			Offset: U32(b, o+keySize),
+			Size:   U32(b, o+keySize+4),
 		}
 		switch {
 		case entry.Size == 0:
