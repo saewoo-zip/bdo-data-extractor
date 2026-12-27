@@ -1425,14 +1425,15 @@ description = territory). Folds into `world.json`.
 
 Every map region (1,572): key, names, territory membership, world positions, flags and
 warehouse groups. The file is PABR with a UTF-16 string table. Each variable record is
-a 222-byte head, two counted lists and a 173-byte tail. Record size is
-`403 + 2×warehouseGroupCount + 12×extraPositionCount`; the odd fixed size means fields
+a 228-byte head, two counted lists and a 173-byte tail. Record size is
+`409 + 2×warehouseGroupCount + 12×extraPositionCount`; the odd fixed size means fields
 do not remain naturally aligned between records. Client 5312 (2026-12-16) widened the
 character keys of @185 and of the tail's last field from u16 to u32 (210-byte head,
-171-byte tail and 389 bytes before); all 1,595 records of that client read to the
-string table.
+171-byte tail and 389 bytes before). Client 5321 (2026-12-23) inserted a seventh
+(key, value) pair as the fourth of @185 (222-byte head and 403 bytes before); all 1,595
+records of that client read to the string table.
 
-The 222-byte head is:
+The 228-byte head is:
 
 | @ | Type | Field | Notes |
 |---:|---|---|---|
@@ -1495,8 +1496,8 @@ The 222-byte head is:
 | 173 | u32 | unknown173 | Unidentified value |
 | 177 | u32 | unknown177 | Unidentified value |
 | 181 | u32 | unknown181 | Observed as `0xffffffff` |
-| 185 | (u32, u16) ×6 | unknown185, unknown185Values | Six (character key, value) pairs, populated mainly on towns (keys such as 40044); the value is 0 or a small number. Before 5312 each pair was one u32, key in the low word and value in the high word |
-| 221 | bool | unknown209 | Unidentified flag (the JSON name keeps the pre-5312 offset) |
+| 185 | (u32, u16) ×7 | unknown185, unknown185Values | Seven (character key, value) pairs, populated mainly on towns (keys such as 40044); the value is 0 or a small number. The fourth pair (@203) is new in 5321 and empty in every record, so the pairs after it moved by one. Before 5312 each pair was one u32, key in the low word and value in the high word |
+| 227 | bool | unknown209 | Unidentified flag (the JSON name keeps the pre-5312 offset) |
 
 The variable portion immediately follows the head:
 
@@ -1867,16 +1868,17 @@ strings are Korean. `DecodeNPCs` takes the layout whose records tile the record 
 
 ### `characterspawntype.dbss` — map/service roles
 
-The data starts with `[u32 count]`, followed by fixed 50-byte records (24,558 in
-client 5312; 48-byte records with a u16 id before it). Its companion is the character
+The data starts with `[u32 count]`, followed by fixed 51-byte records (24,568 in
+client 5321; 50-byte records with 46 flags in client 5312, 48-byte records with a u16 id
+before it). Its companion is the character
 offset index (§2).
 
 | Record @ | Type | Field | Notes |
 |---:|---|---|---|
 | 0 | u32 | characterId | Must equal the offset-index key |
-| 4 | u8 ×46 | roleFlags | Byte index is `CppEnums.SpawnType`; every byte is 0 or 1 |
+| 4 | u8 ×47 | roleFlags | Byte index is `CppEnums.SpawnType`; every byte is 0 or 1 |
 
-The 46 role indices exposed by `model.NPCSpawnType` are:
+The 47 role indices exposed by `model.NPCSpawnType` are:
 
 | Value | Role | Value | Role |
 |---:|---|---:|---|
@@ -1903,9 +1905,11 @@ The 46 role indices exposed by `model.NPCSpawnType` are:
 | 20 | Collect | 43 | AbyssOneEnterPositionGuide |
 | 21 | Fish | 44 | ChangeMarniStone |
 | 22 | Worker | 45 | ChurchBuff |
+| | | 46 | Unknown46 |
 
 `Explorer=12` identifies node managers. Index 41 is present in observed data but omitted from
-the shipped Lua enum, so it remains explicitly unknown.
+the shipped Lua enum, so it remains explicitly unknown. Index 46 was appended by client
+5321 and is 0 for every character.
 
 ### `characterstatic.dbss` — interaction/model metadata
 

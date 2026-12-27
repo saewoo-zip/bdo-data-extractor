@@ -13,6 +13,9 @@ Consumers should re-run extraction after upgrading — most releases change the 
 
 ### ⚠ Breaking (output changed — re-extract)
 
+- Client 5321 (KR 2026-12-23) inserted a pair into the region record: region `unknown185`
+  and `unknown185Values` have seven entries, and the former fourth to sixth moved to the
+  fifth to seventh.
 - Client 5312 (KR 2026-12-16) widened character keys from u16 to u32. Region
   `unknown185` now holds only the six character keys; the u16 that shared each u32
   before is the new `unknown185Values`. Item `unknownAfterMarketLimit79`/`80` follow the
@@ -20,6 +23,9 @@ Consumers should re-run extraction after upgrading — most releases change the 
 
 ### Fixed
 
+- Reads the client 5321 layouts: `regioninfo.bss` (228-byte head, seven (key, value) pairs
+  at @185) and `characterspawntype.dbss` (47 role flags, new `NPCSpawnTypeUnknown46`). The
+  earlier `characterspawntype` layouts still read.
 - Reads the client 5312 layouts: `itemenchant.dbss` (one more slot kind, a u32
   installed-character key, a 71-entry post-limit property array), `regioninfo.bss`
   (222-byte head, 173-byte tail), `exploration.bss` (121-byte head), `npcsimply.bss`

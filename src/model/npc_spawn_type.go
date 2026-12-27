@@ -128,4 +128,6 @@ const (
 	NPCSpawnTypeChangeMarniStone NPCSpawnType = 44
 	// NPCSpawnTypeChurchBuff provides church buffs.
 	NPCSpawnTypeChurchBuff NPCSpawnType = 45
+	// NPCSpawnTypeUnknown46 is the role client 5321 appended; no character has it.
+	NPCSpawnTypeUnknown46 NPCSpawnType = 46
 )

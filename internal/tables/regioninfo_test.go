@@ -47,7 +47,7 @@ func TestDecodeRegionInfoRejectsBadCountsAndTiling(t *testing.T) {
 	}
 
 	badCount := append([]byte(nil), record...)
-	binary.LittleEndian.PutUint32(badCount[222:], regionWarehouseLimit+1)
+	binary.LittleEndian.PutUint32(badCount[228:], regionWarehouseLimit+1)
 	if _, _, err := DecodeRegionInfo(makeRegionInfoTable([][]byte{badCount}, []string{"Alpha"})); err == nil || !strings.Contains(err.Error(), "warehouse-group count") {
 		t.Fatalf("bad warehouse count error = %v", err)
 	}
@@ -71,7 +71,7 @@ func TestDecodeRegionInfoPreservesEveryTypedField(t *testing.T) {
 		Unknown107: 107, Unknown115: true, Unknown147: true, Unknown149: 149,
 		Unknown153: [5]float64{153, 154, 155, 156, 157},
 		Unknown173: 173, Unknown177: 177, Unknown181: 181,
-		Unknown185: [6]uint32{185, 186, 187, 188, 189, 190}, Unknown185Values: [6]uint16{1, 0, 1, 0, 0, 1},
+		Unknown185: [7]uint32{185, 186, 187, 188, 189, 190, 191}, Unknown185Values: [7]uint16{1, 0, 1, 0, 0, 1, 1},
 		Unknown209:   true,
 		UnknownTail1: 1, UnknownTail3: 3,
 		UnknownTail5: [3]float64{5, 6, 7}, UnknownTail17: 17,
@@ -121,7 +121,7 @@ func TestDecodeRegionInfoPreservesEveryTypedField(t *testing.T) {
 
 func writeRegionInfoUnknowns(record []byte, value model.WorldRegionUnknowns) {
 	record[11] = byte(value.Unknown11)
-	for _, offset := range []int{12, 13, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 31, 37, 54, 55, 56, 57, 58, 66, 82, 115, 147, 221} {
+	for _, offset := range []int{12, 13, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 31, 37, 54, 55, 56, 57, 58, 66, 82, 115, 147, 227} {
 		record[offset] = 1
 	}
 	binary.LittleEndian.PutUint16(record[29:], uint16(value.Unknown29))
@@ -135,7 +135,7 @@ func writeRegionInfoUnknowns(record []byte, value model.WorldRegionUnknowns) {
 	binary.LittleEndian.PutUint32(record[173:], value.Unknown173)
 	binary.LittleEndian.PutUint32(record[177:], value.Unknown177)
 	binary.LittleEndian.PutUint32(record[181:], value.Unknown181)
-	for i, field := range value.Unknown185 { // six (u32 key, u16 value) pairs since client 5312
+	for i, field := range value.Unknown185 { // seven (u32 key, u16 value) pairs
 		binary.LittleEndian.PutUint32(record[185+i*6:], field)
 		binary.LittleEndian.PutUint16(record[189+i*6:], value.Unknown185Values[i])
 	}
@@ -176,7 +176,7 @@ func writeF32s(data []byte, offset int, values []float64) {
 }
 
 func makeRegionInfoRecord(key, nameIndex, capitalNameIndex, capitalKey int, patchField uint32, warehouses []uint16, extra [][3]float32) []byte {
-	record := make([]byte, 403+len(warehouses)*2+len(extra)*12) // 222-byte head, two counts, 173-byte tail
+	record := make([]byte, 409+len(warehouses)*2+len(extra)*12) // 228-byte head, two counts, 173-byte tail
 	binary.LittleEndian.PutUint16(record, uint16(key))
 	record[6] = 2
 	record[90] = 1
@@ -187,10 +187,10 @@ func makeRegionInfoRecord(key, nameIndex, capitalNameIndex, capitalKey int, patc
 		binary.LittleEndian.PutUint32(record[131+i*4:], math.Float32bits(value))
 	}
 	binary.LittleEndian.PutUint32(record[149:], patchField)
-	binary.LittleEndian.PutUint32(record[222:], uint32(len(warehouses)))
-	positionCountOffset := 226 + len(warehouses)*2
+	binary.LittleEndian.PutUint32(record[228:], uint32(len(warehouses)))
+	positionCountOffset := 232 + len(warehouses)*2
 	for i, warehouse := range warehouses {
-		binary.LittleEndian.PutUint16(record[226+i*2:], warehouse)
+		binary.LittleEndian.PutUint16(record[232+i*2:], warehouse)
 	}
 	binary.LittleEndian.PutUint32(record[positionCountOffset:], uint32(len(extra)))
 	for i, position := range extra {

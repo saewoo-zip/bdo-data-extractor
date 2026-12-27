@@ -9,8 +9,9 @@ import (
 )
 
 // regioninfo.bss is the geographic region database. It is a variable-record
-// PABR table with a 222-byte head, two counted lists and a 173-byte tail
-// (210 and 171 before client 5312, which widened character keys to u32).
+// PABR table with a 228-byte head, two counted lists and a 173-byte tail
+// (222 before client 5321, which inserted a (key, value) pair at +203; 210 and
+// 171 before client 5312, which widened character keys to u32).
 // DecodeRegionInfo preserves every non-reserved field and validates every byte
 // classified as reserved. FORMATS.md documents the complete byte layout.
 const (
@@ -114,7 +115,7 @@ func DecodeRegionInfo(data []byte) ([]model.WorldRegion, map[int]int, error) {
 		unknowns.Unknown173 = c.U32()
 		unknowns.Unknown177 = c.U32()
 		unknowns.Unknown181 = c.U32()
-		for k := range unknowns.Unknown185 { // six (u32 key, u16 value) pairs
+		for k := range unknowns.Unknown185 { // seven (u32 key, u16 value) pairs
 			unknowns.Unknown185[k] = c.U32()
 			unknowns.Unknown185Values[k] = uint16(c.U16())
 		}

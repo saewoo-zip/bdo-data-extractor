@@ -8,12 +8,19 @@ import (
 	"github.com/idevelopthings/bdo-data-extractor/src/model"
 )
 
-const characterSpawnTypeFlagCount = 46
+// characterSpawnTypeFlagCount is the number of role flags of a record: client
+// 5321 appended one to the 46 before it. Another count is refused, because a role
+// inserted in the middle would renumber the ones after it.
+const (
+	characterSpawnTypeFlagCount      = 47
+	characterSpawnTypeFlagCountOlder = 46
+)
 
 // DecodeCharacterSpawnTypes decodes characterspawntype.dbss and its offset
 // companion into character id -> enabled client SpawnType roles. Each record is
-// [u32 character id][46 x u8 flags] since client 5312 ([u16 character id]
-// before it; the key width follows the offset index).
+// [character id][role flags as u8]: a u32 id and 47 flags in client 5321, 46
+// flags before it, and a u16 id before client 5312 (the key width follows the
+// offset index).
 func DecodeCharacterSpawnTypes(indexData, data []byte) (map[uint32]model.NPCSpawnTypes, error) {
 	if len(data) < 4 {
 		return nil, fmt.Errorf("character spawn-type data is too small")
@@ -22,11 +29,14 @@ func DecodeCharacterSpawnTypes(indexData, data []byte) (map[uint32]model.NPCSpaw
 	if err != nil {
 		return nil, fmt.Errorf("parse character spawn-type index: %w", err)
 	}
-	keyWidth := int(entries[0].Size) - characterSpawnTypeFlagCount // the tiling check below holds every row to it
-	if keyWidth != 2 && keyWidth != 4 {
-		return nil, fmt.Errorf("character spawn-type record size %d is neither a u16- nor a u32-keyed record", entries[0].Size)
+	keyWidth, err := bss.CharacterOffsetIndexKeyWidth("characterspawntype", indexData)
+	if err != nil {
+		return nil, err
 	}
-	characterSpawnTypeRecordSize := uint32(keyWidth + characterSpawnTypeFlagCount)
+	characterSpawnTypeRecordSize := entries[0].Size // the tiling check below holds every row to it
+	if flags := int(characterSpawnTypeRecordSize) - keyWidth; flags != characterSpawnTypeFlagCount && flags != characterSpawnTypeFlagCountOlder {
+		return nil, fmt.Errorf("character spawn-type records hold %d role flags, want %d or %d", flags, characterSpawnTypeFlagCount, characterSpawnTypeFlagCountOlder)
+	}
 	count := int(bss.U32(data, 0))
 	if count != len(entries) || len(data) != 4+count*int(characterSpawnTypeRecordSize) {
 		return nil, fmt.Errorf("character spawn-type count/size mismatch: count=%d index=%d data=%d", count, len(entries), len(data))

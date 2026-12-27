@@ -199,13 +199,14 @@ type WorldRegionUnknowns struct {
 	Unknown177 uint32 `json:"unknown177"`
 	// Unknown181 is a sentinel field (0xffffffff in the sampled build).
 	Unknown181 uint32 `json:"unknown181"`
-	// Unknown185 holds six optional references (u32 keys; client 5312 widened
-	// them from u16, before which each sat in a u32 with Unknown185Values).
-	Unknown185 [6]uint32 `json:"unknown185"`
+	// Unknown185 holds seven optional references (u32 keys; client 5312 widened
+	// them from u16, before which each sat in a u32 with Unknown185Values, and
+	// client 5321 inserted the fourth, which is still empty everywhere).
+	Unknown185 [7]uint32 `json:"unknown185"`
 	// Unknown185Values is the u16 that follows each Unknown185 key (0 or 1).
-	Unknown185Values [6]uint16 `json:"unknown185Values"`
-	// Unknown209 is the final flag in the variable record head (offset 221
-	// since client 5312; the name keeps the original offset).
+	Unknown185Values [7]uint16 `json:"unknown185Values"`
+	// Unknown209 is the final flag in the variable record head (offset 227
+	// since client 5321; the name keeps the original offset).
 	Unknown209 bool `json:"unknown209"`
 
 	// UnknownTail1 is the first short parameter in the fixed tail.
